@@ -116,7 +116,7 @@ export interface Roster {
 }
 export interface MonitorCounts {
   scheduled_days: number; check_in_days: number; late: number; late_minutes: number;
-  missing_check_in: number; missing_check_out: number; absent: number; on_leave: number; no_shift: number;
+  missing_check_in: number; missing_check_out: number; absent: number; on_leave: number; no_shift: number; excused: number;
 }
 export interface MonitorDay {
   employee_id: string; employee_name: string; department: string | null; date: string;
@@ -124,8 +124,12 @@ export interface MonitorDay {
   check_in: string | null; check_out: string | null;
   late_minutes: number | null; missing_check_in: boolean; missing_check_out: boolean;
   absent: boolean; on_leave: boolean; no_shift: boolean;
+  excuse_note: string | null; excused_by: string | null;
 }
 export type MonitorEmployee = { employee_id: string; employee_name: string; department: string | null } & MonitorCounts;
+/** Late, forgotten check-in/out and no-show days that count (excused days don't). */
+export const violations = (c: MonitorCounts) => c.late + c.missing_check_in + c.missing_check_out + c.absent;
+
 export interface MonitorReport { days: MonitorDay[]; employees: MonitorEmployee[]; totals: MonitorCounts }
 
 /** <input type="time"> gives "HH:MM"; the backend wants "HH:MM:SS". */
@@ -155,6 +159,11 @@ export const api = {
   assignShifts: (userId: string, employeeIds: string[], dates: string[], templateId: string | null) =>
     invoke<number>("assign_shifts", { userId, employeeIds, dates, templateId }),
   monitor: (filter: ReconFilter) => invoke<MonitorReport>("attendance_monitor", { filter }),
+  copyPreviousWeek: (userId: string, weekStart: string, employeeIds: string[] | null) =>
+    invoke<number>("copy_previous_week", { userId, weekStart, employeeIds }),
+  excuseDay: (userId: string, employeeId: string, date: string, note: string | null) =>
+    invoke<void>("excuse_day", { userId, employeeId, date, note }),
+  exportMonitor: (filter: ReconFilter, path: string) => invoke<void>("export_monitor", { filter, path }),
 };
 
 /** Errors from Rust arrive as strings. */

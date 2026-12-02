@@ -135,6 +135,12 @@ function RosterGrid({ user, templates, onError }: { user: User; templates: Shift
     if (!picked.size || !dates.length) return onError("Pick at least one employee (tick the boxes) and one day.");
     api.assignShifts(user.id, [...picked], dates, brush || null).then(() => onError(null)).catch((e) => onError(errorText(e))).finally(load);
   };
+  const [weekStart, setWeekStart] = useState("");
+  const copyWeek = () => {
+    if (!weekStart) return onError("Pick the first day of the week to fill.");
+    api.copyPreviousWeek(user.id, weekStart, picked.size ? [...picked] : null)
+      .then(() => onError(null)).catch((e) => onError(errorText(e))).finally(load);
+  };
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   return (
@@ -165,6 +171,12 @@ function RosterGrid({ user, templates, onError }: { user: User; templates: Shift
             ))}
           </div>
           <Button onClick={applyBulk}>Apply to ticked ({picked.size})</Button>
+          <div className="ml-auto flex items-end gap-2 border-l pl-3">
+            <div className="space-y-1"><Label>Week starting</Label><Input type="date" value={weekStart} onChange={(e) => setWeekStart(e.target.value)} /></div>
+            <Button variant="outline" onClick={copyWeek} title="Copies the shifts of the 7 days before onto this week (ticked employees, or everyone if none ticked)">
+              Copy previous week here ({picked.size || "everyone"})
+            </Button>
+          </div>
         </div>
         <div className="overflow-auto rounded-md border select-none">
           <table className="text-xs">

@@ -81,7 +81,7 @@ export default function App() {
           ) : page === "dashboard" ? (
             <DashboardPage onOpenMonitoring={() => setPage("monitoring")} />
           ) : page === "monitoring" ? (
-            <MonitoringPage />
+            <MonitoringPage user={user} />
           ) : page === "schedule" ? (
             <SchedulePage user={user} />
           ) : page === "import" ? (

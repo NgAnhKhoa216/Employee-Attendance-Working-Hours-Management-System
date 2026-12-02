@@ -274,6 +274,22 @@ async fn attendance_monitor(db: State<'_, Db>, filter: ReconFilter) -> CmdResult
     monitoring::monitor(&db.pool().await?, &filter).await
 }
 
+#[tauri::command]
+async fn copy_previous_week(db: State<'_, Db>, user_id: Uuid, week_start: chrono::NaiveDate, employee_ids: Option<Vec<String>>) -> CmdResult<u64> {
+    schedule::copy_previous_week(&db.pool().await?, user_id, week_start, employee_ids.as_deref()).await
+}
+
+#[tauri::command]
+async fn excuse_day(db: State<'_, Db>, user_id: Uuid, employee_id: String, date: chrono::NaiveDate, note: Option<String>) -> CmdResult<()> {
+    monitoring::excuse(&db.pool().await?, user_id, &employee_id, date, note.as_deref()).await
+}
+
+#[tauri::command]
+async fn export_monitor(db: State<'_, Db>, filter: ReconFilter, path: String) -> CmdResult<()> {
+    let report = monitoring::monitor(&db.pool().await?, &filter).await?;
+    monitoring::export_xlsx(&report, path.as_ref())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -299,6 +315,9 @@ pub fn run() {
             shift_roster,
             assign_shifts,
             attendance_monitor,
+            copy_previous_week,
+            excuse_day,
+            export_monitor,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the application")

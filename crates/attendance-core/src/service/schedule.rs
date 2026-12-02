@@ -170,3 +170,28 @@ pub async fn assign(
     tx.commit().await?;
     Ok(n)
 }
+
+/// Copies the shifts of the 7 days before `week_start` onto `week_start`..+6, overwriting those days.
+/// `employee_ids` None copies everyone. Days without a shift in the source week are left as they are.
+pub async fn copy_previous_week(pool: &PgPool, user_id: Uuid, week_start: NaiveDate, employee_ids: Option<&[String]>) -> Result<u64> {
+    let mut tx = pool.begin().await?;
+    authorize(&mut tx, user_id).await?;
+    let n = sqlx::query(
+        "INSERT INTO shift_assignments (employee_id, work_date, template_id, assigned_by)
+         SELECT a.employee_id, a.work_date + 7, a.template_id, $3
+         FROM shift_assignments a JOIN shift_templates t ON t.id = a.template_id AND t.is_active
+         WHERE a.work_date BETWEEN $1::date - 7 AND $1::date - 1
+           AND ($2::text[] IS NULL OR a.employee_id = ANY($2))
+         ON CONFLICT (employee_id, work_date) DO UPDATE
+           SET template_id = EXCLUDED.template_id, assigned_by = EXCLUDED.assigned_by, assigned_at = now()
+           WHERE shift_assignments.template_id <> EXCLUDED.template_id",
+    )
+    .bind(week_start)
+    .bind(employee_ids)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    tx.commit().await?;
+    Ok(n)
+}

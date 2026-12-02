@@ -68,6 +68,11 @@ the first check-in and last check-out of each day across both sources.
 * no attendance: a scheduled day with no records and no leave (ĐƠN PHÉP)
 * no shift: worked days with nothing assigned; lateness can't be judged until a shift is set
 
+* excused: a manager accepts the reason (with a note); the day stays visible but is not counted
+* repeat offenders: employees at or above a per-month violation count (set on the page) are highlighted
+* *Export Excel* writes the problem days and per-employee totals to an .xlsx file
+* *Copy previous week here* copies the 7 days before a chosen date onto that week
+
 The selected month is shared by every page and remembered between runs.
 
 ## Excel format
