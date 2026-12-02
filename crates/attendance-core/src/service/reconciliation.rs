@@ -448,7 +448,7 @@ pub async fn detail(pool: &PgPool, id: Uuid) -> Result<ReconDetail> {
 
 // ---------------------------------------------------------------- manager actions
 
-async fn authorize(tx: &mut Transaction<'_, Postgres>, user_id: Uuid) -> Result<()> {
+pub(crate) async fn authorize(tx: &mut Transaction<'_, Postgres>, user_id: Uuid) -> Result<()> {
     let row = sqlx::query("SELECT role, is_active FROM app_users WHERE id = $1")
         .bind(user_id)
         .fetch_optional(&mut **tx)

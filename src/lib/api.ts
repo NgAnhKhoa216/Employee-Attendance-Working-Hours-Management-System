@@ -107,6 +107,34 @@ export interface Dashboard {
   pending_approvals: number; has_unapproved: boolean;
 }
 
+export interface ShiftTemplate {
+  id: string | null; name: string; start_time: string; end_time: string; grace_minutes: number; is_active: boolean;
+}
+export interface Roster {
+  employees: { employee_id: string; full_name: string; department: string | null; workplace: string | null }[];
+  assignments: { employee_id: string; work_date: string; template_id: string }[];
+}
+export interface MonitorCounts {
+  scheduled_days: number; check_in_days: number; late: number; late_minutes: number;
+  missing_check_in: number; missing_check_out: number; absent: number; on_leave: number; no_shift: number; excused: number;
+}
+export interface MonitorDay {
+  employee_id: string; employee_name: string; department: string | null; date: string;
+  shift_name: string | null; shift_start: string | null; shift_end: string | null;
+  check_in: string | null; check_out: string | null;
+  late_minutes: number | null; missing_check_in: boolean; missing_check_out: boolean;
+  absent: boolean; on_leave: boolean; no_shift: boolean;
+  excuse_note: string | null; excused_by: string | null;
+}
+export type MonitorEmployee = { employee_id: string; employee_name: string; department: string | null } & MonitorCounts;
+/** Late, forgotten check-in/out and no-show days that count (excused days don't). */
+export const violations = (c: MonitorCounts) => c.late + c.missing_check_in + c.missing_check_out + c.absent;
+
+export interface MonitorReport { days: MonitorDay[]; employees: MonitorEmployee[]; totals: MonitorCounts }
+
+/** <input type="time"> gives "HH:MM"; the backend wants "HH:MM:SS". */
+const withSeconds = (t: string) => (t.length === 5 ? `${t}:00` : t);
+
 export const api = {
   dbStatus: () => invoke<DbStatus>("db_status"),
   setDatabaseUrl: (url: string) => invoke<DbStatus>("set_database_url", { url }),
@@ -124,6 +152,18 @@ export const api = {
   reopen: (id: string, userId: string, reason: string) => invoke<void>("reconciliation_reopen", { id, userId, reason }),
   workingHours: (filter: ReconFilter) => invoke<WorkingHoursReport>("working_hours_report", { filter }),
   dashboard: (filter: ReconFilter) => invoke<Dashboard>("dashboard", { filter }),
+  shiftTemplates: () => invoke<ShiftTemplate[]>("shift_templates"),
+  saveShiftTemplate: (userId: string, t: ShiftTemplate) =>
+    invoke<string>("save_shift_template", { userId, template: { ...t, start_time: withSeconds(t.start_time), end_time: withSeconds(t.end_time) } }),
+  shiftRoster: (month: string) => invoke<Roster>("shift_roster", { month }),
+  assignShifts: (userId: string, employeeIds: string[], dates: string[], templateId: string | null) =>
+    invoke<number>("assign_shifts", { userId, employeeIds, dates, templateId }),
+  monitor: (filter: ReconFilter) => invoke<MonitorReport>("attendance_monitor", { filter }),
+  copyPreviousWeek: (userId: string, weekStart: string, employeeIds: string[] | null) =>
+    invoke<number>("copy_previous_week", { userId, weekStart, employeeIds }),
+  excuseDay: (userId: string, employeeId: string, date: string, note: string | null) =>
+    invoke<void>("excuse_day", { userId, employeeId, date, note }),
+  exportMonitor: (filter: ReconFilter, path: string) => invoke<void>("export_monitor", { filter, path }),
 };
 
 /** Errors from Rust arrive as strings. */

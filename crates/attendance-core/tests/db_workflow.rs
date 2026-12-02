@@ -7,7 +7,8 @@ use attendance_core::approval::{ApprovalDecision, ApprovalRequest, FieldChoice};
 use attendance_core::domain::SourceType;
 use attendance_core::excel::{parse_sheets, Cell, ColumnMapping, ParsedWorkbook};
 use attendance_core::service::reconciliation::{self as recon, ReconFilter, ReconItem};
-use attendance_core::service::{import, reports, users};
+use attendance_core::service::schedule::{self, ShiftTemplate};
+use attendance_core::service::{import, monitoring, reports, users};
 use attendance_core::{AppError, MIGRATOR};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
@@ -274,6 +275,76 @@ async fn t17_unapproved_sessions_never_reach_official_totals() {
 }
 
 /// REAL_SAMPLE_XLSX=/path/file.xlsx TEST_DATABASE_URL=... cargo test -- --ignored real_sample_import --nocapture
+#[tokio::test]
+async fn t18_rotating_shifts_drive_late_and_absence_monitoring() {
+    let Some(pool) = test_db().await else { return };
+    import::commit_parsed(&pool, &workbook(NOV_1), "nov.xlsx", ADMIN).await.unwrap();
+    let hm = |h, m| chrono::NaiveTime::from_hms_opt(h, m, 0).unwrap();
+    let tpl = |name: &str, s, e, grace| ShiftTemplate { id: None, name: name.into(), start_time: s, end_time: e, grace_minutes: grace, is_active: true };
+    let night = schedule::save_template(&pool, ADMIN, &tpl("Ca đêm", hm(18, 30), hm(5, 0), 5)).await.unwrap();
+    let morning = schedule::save_template(&pool, ADMIN, &tpl("Ca sáng", hm(7, 0), hm(15, 0), 0)).await.unwrap();
+    assert!(matches!(schedule::save_template(&pool, ADMIN, &tpl("Ca đêm", hm(8, 0), hm(9, 0), 0)).await, Err(AppError::Validation(_))));
+
+    let viewer = users::create(&pool, ADMIN, "viewer", "Viewer", "VIEWER").await.unwrap();
+    let day = |d| chrono::NaiveDate::from_ymd_opt(2026, 11, d).unwrap();
+    let emp = |e: &str| vec![e.to_string()];
+    assert!(matches!(schedule::assign(&pool, viewer, &emp("0058"), &[day(1)], Some(night)).await, Err(AppError::Forbidden(_))));
+    schedule::assign(&pool, ADMIN, &emp("0058"), &[day(1), day(2), day(3), day(11), day(12)], Some(night)).await.unwrap();
+    schedule::assign(&pool, ADMIN, &emp("0236"), &[day(2)], Some(morning)).await.unwrap();
+    schedule::assign(&pool, ADMIN, &emp("0058"), &[day(12)], None).await.unwrap(); // cleared
+    let roster = schedule::roster(&pool, "2026-11").await.unwrap();
+    assert_eq!((roster.employees.len(), roster.assignments.len()), (2, 5));
+
+    let r = monitoring::monitor(&pool, &ReconFilter { month: Some("2026-11".into()), ..Default::default() }).await.unwrap();
+    let get = |e: &str, d| r.days.iter().find(|x| x.employee_id == e && x.date == day(d)).unwrap();
+    assert_eq!(get("0058", 1).flags.late_minutes, None, "earliest of QR 18:25 / CHECKIN 19:00 is on time");
+    assert_eq!(get("0058", 2).flags.late_minutes, Some(9), "18:39 vs 18:30 start, 5 min grace");
+    assert!(get("0058", 3).flags.absent);
+    assert!(get("0058", 11).flags.on_leave && !get("0058", 11).flags.absent);
+    assert_eq!(get("0236", 2).flags.late_minutes, None);
+    assert!(!r.days.iter().any(|x| x.date == day(12)));
+    assert_eq!((r.totals.late, r.totals.absent, r.totals.scheduled_days), (1, 1, 5));
+    assert_eq!(r.employees[0].employee_id, "0058");
+
+    // Copy the week of 1-7/11 onto 8-14/11 for 0058 only.
+    assert_eq!(schedule::copy_previous_week(&pool, ADMIN, day(8), Some(&emp("0058"))).await.unwrap(), 3);
+    let roster = schedule::roster(&pool, "2026-11").await.unwrap();
+    let copied: Vec<_> = roster.assignments.iter().filter(|a| a.work_date >= day(8) && a.work_date <= day(10)).map(|a| (a.employee_id.as_str(), a.work_date)).collect();
+    assert_eq!(copied.len(), 3);
+    assert!(copied.iter().all(|(e, _)| *e == "0058"));
+    assert!(matches!(schedule::copy_previous_week(&pool, viewer, day(8), None).await, Err(AppError::Forbidden(_))));
+}
+
+#[tokio::test]
+async fn t19_excused_days_stay_visible_but_stop_counting_and_export() {
+    let Some(pool) = test_db().await else { return };
+    import::commit_parsed(&pool, &workbook(NOV_1), "nov.xlsx", ADMIN).await.unwrap();
+    let hm = |h, m| chrono::NaiveTime::from_hms_opt(h, m, 0).unwrap();
+    let night = ShiftTemplate { id: None, name: "Ca đêm".into(), start_time: hm(18, 30), end_time: hm(5, 0), grace_minutes: 5, is_active: true };
+    let night = schedule::save_template(&pool, ADMIN, &night).await.unwrap();
+    let day = |d| chrono::NaiveDate::from_ymd_opt(2026, 11, d).unwrap();
+    schedule::assign(&pool, ADMIN, &["0058".to_string()], &[day(2), day(3)], Some(night)).await.unwrap();
+    let f = ReconFilter { month: Some("2026-11".into()), ..Default::default() };
+    assert_eq!(monitoring::monitor(&pool, &f).await.unwrap().totals.violations(), 2); // late 2/11, absent 3/11
+
+    monitoring::excuse(&pool, ADMIN, "0058", day(2), Some("Kẹt xe, quản lý đã xác nhận")).await.unwrap();
+    let r = monitoring::monitor(&pool, &f).await.unwrap();
+    assert_eq!((r.totals.late, r.totals.absent, r.totals.excused), (0, 1, 1));
+    let d2 = r.days.iter().find(|d| d.date == day(2)).unwrap();
+    assert_eq!(d2.flags.late_minutes, Some(9), "still shown");
+    assert_eq!(d2.excused_by.as_deref(), Some("Quản trị viên"));
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vi-pham.xlsx");
+    monitoring::export_xlsx(&r, &path).unwrap();
+    assert!(std::fs::metadata(&path).unwrap().len() > 0);
+
+    monitoring::excuse(&pool, ADMIN, "0058", day(2), Some("  ")).await.unwrap(); // withdrawn
+    assert_eq!(monitoring::monitor(&pool, &f).await.unwrap().totals.late, 1);
+    let viewer = users::create(&pool, ADMIN, "viewer", "Viewer", "VIEWER").await.unwrap();
+    assert!(matches!(monitoring::excuse(&pool, viewer, "0058", day(2), Some("x")).await, Err(AppError::Forbidden(_))));
+}
+
 #[tokio::test]
 #[ignore]
 async fn real_sample_import() {

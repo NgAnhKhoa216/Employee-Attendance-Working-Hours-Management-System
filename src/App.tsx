@@ -1,16 +1,20 @@
 import { useEffect, useState } from "react";
-import { BarChart3, ClipboardCheck, Clock, FileUp, Settings as SettingsIcon } from "lucide-react";
+import { AlarmClock, BarChart3, CalendarDays, ClipboardCheck, Clock, FileUp, Settings as SettingsIcon } from "lucide-react";
 import { api, errorText, type DbStatus, type User } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/input";
 import DashboardPage from "@/pages/Dashboard";
 import ImportPage from "@/pages/Import";
+import MonitoringPage from "@/pages/Monitoring";
 import ReconciliationPage from "@/pages/Reconciliation";
 import ReportsPage from "@/pages/Reports";
+import SchedulePage from "@/pages/Schedule";
 import SettingsPage from "@/pages/Settings";
 
 const PAGES = [
   { id: "dashboard", label: "Dashboard", icon: BarChart3 },
+  { id: "monitoring", label: "Late & Missing", icon: AlarmClock },
+  { id: "schedule", label: "Shift Schedule", icon: CalendarDays },
   { id: "import", label: "Import Excel", icon: FileUp },
   { id: "reconciliation", label: "Attendance Reconciliation", icon: ClipboardCheck },
   { id: "reports", label: "Working Hours", icon: Clock },
@@ -75,7 +79,11 @@ export default function App() {
           {page === "settings" || !ready ? (
             <SettingsPage db={db} onDbChange={(s) => setDb(s)} user={user} users={users} onUsersChange={refreshUsers} />
           ) : page === "dashboard" ? (
-            <DashboardPage onOpenReconciliation={() => setPage("reconciliation")} />
+            <DashboardPage onOpenMonitoring={() => setPage("monitoring")} />
+          ) : page === "monitoring" ? (
+            <MonitoringPage user={user} />
+          ) : page === "schedule" ? (
+            <SchedulePage user={user} />
           ) : page === "import" ? (
             <ImportPage user={user} />
           ) : page === "reconciliation" ? (

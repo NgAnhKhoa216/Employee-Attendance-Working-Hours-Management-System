@@ -7,6 +7,7 @@ import {
 import {
   currentMonth, fmtDate, fmtInstant, fmtDiff, fmtMinutes, fmtTs, METHOD_LABEL, SOURCE_LABEL, STATUSES, STATUS_TONE, toLocalInput,
 } from "@/lib/format";
+import { usePersisted, useMonth } from "@/lib/persist";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,8 +20,11 @@ const WARN_MIN = 15;
 const ALERT_MIN = 60;
 
 export default function ReconciliationPage({ user }: { user: User }) {
-  const [filter, setFilter] = useState<ReconFilter>({ month: currentMonth() });
+  const [month, setMonth] = useMonth();
+  const [saved, setSaved] = usePersisted<ReconFilter>("recon.filter", {});
+  const [filter, setFilter] = useState<ReconFilter>({ ...saved, month });
   const [applied, setApplied] = useState<ReconFilter>(filter);
+  useEffect(() => { setSaved(applied); if (applied.month) setMonth(applied.month); }, [applied]);
   const [items, setItems] = useState<ReconItem[]>([]);
   const [summary, setSummary] = useState<ReconSummary | null>(null);
   const [page, setPage] = useState(0);

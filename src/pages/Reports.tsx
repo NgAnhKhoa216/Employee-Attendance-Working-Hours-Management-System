@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { api, errorText, type ReconFilter, type WorkingHoursReport } from "@/lib/api";
-import { currentMonth, fmtMinutes, STATUS_TONE } from "@/lib/format";
+import { fmtMinutes, STATUS_TONE } from "@/lib/format";
+import { usePersisted, useMonth } from "@/lib/persist";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,10 +12,16 @@ import type { ReconStatus } from "@/lib/api";
 
 /** Official working hours: approved_attendance only. Unapproved candidates are listed by status, never summed. */
 export default function ReportsPage() {
-  const [filter, setFilter] = useState<ReconFilter>({ month: currentMonth() });
+  const [month, setMonth] = useMonth();
+  const [saved, setSaved] = usePersisted<ReconFilter>("reports.filter", {});
+  const [filter, setFilter] = useState<ReconFilter>({ ...saved, month });
   const [r, setR] = useState<WorkingHoursReport | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const load = () => api.workingHours(filter).then((x) => { setR(x); setError(null); }).catch((e) => setError(errorText(e)));
+  const load = () => {
+    setSaved(filter);
+    if (filter.month) setMonth(filter.month);
+    return api.workingHours(filter).then((x) => { setR(x); setError(null); }).catch((e) => setError(errorText(e)));
+  };
   useEffect(() => { load(); }, []);
 
   return (
