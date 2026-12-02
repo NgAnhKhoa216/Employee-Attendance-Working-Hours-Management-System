@@ -54,6 +54,22 @@ date, shift and session kind, and compared by a content hash of their source rec
 * changed, **approved** → approval untouched and still official, candidate flagged `source_changed`;
   the manager reopens and approves again to use the new data
 
+## Shifts, lateness and missing check-ins
+
+*Shift Schedule* defines shifts (start, end, allowed lateness in minutes; an end at or before the start
+ends the next day) and a monthly roster with one shift per employee per day, so rotating shifts are
+painted cell by cell or filled for many employees and weekdays at once.
+
+*Late & Missing* (and the dashboard) uses the current QR and CHECKIN/OUT records, before approval:
+the first check-in and last check-out of each day across both sources.
+
+* late: first check-in is more than the allowed lateness after the assigned shift's start
+* forgot check-in / check-out: the day has records but no check-in / no check-out
+* no attendance: a scheduled day with no records and no leave (ĐƠN PHÉP)
+* no shift: worked days with nothing assigned; lateness can't be judged until a shift is set
+
+The selected month is shared by every page and remembered between runs.
+
 ## Excel format
 
 Auto-detects the header row (the row containing `Mã nhân viên`) on every worksheet, e.g.

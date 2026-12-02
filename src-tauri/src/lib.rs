@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use attendance_core::approval::ApprovalRequest;
 use attendance_core::excel::ColumnMapping;
 use attendance_core::service::reconciliation::{self as recon, ReconDetail, ReconFilter, ReconList};
-use attendance_core::service::{import, reports, users};
+use attendance_core::service::schedule::{self, Roster, ShiftTemplate};
+use attendance_core::service::{import, monitoring, reports, users};
 use attendance_core::{AppError, MIGRATOR};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -242,6 +243,37 @@ async fn dashboard(db: State<'_, Db>, filter: ReconFilter) -> CmdResult<reports:
     reports::dashboard(&db.pool().await?, &filter).await
 }
 
+#[tauri::command]
+async fn shift_templates(db: State<'_, Db>) -> CmdResult<Vec<ShiftTemplate>> {
+    schedule::templates(&db.pool().await?).await
+}
+
+#[tauri::command]
+async fn save_shift_template(db: State<'_, Db>, user_id: Uuid, template: ShiftTemplate) -> CmdResult<Uuid> {
+    schedule::save_template(&db.pool().await?, user_id, &template).await
+}
+
+#[tauri::command]
+async fn shift_roster(db: State<'_, Db>, month: String) -> CmdResult<Roster> {
+    schedule::roster(&db.pool().await?, &month).await
+}
+
+#[tauri::command]
+async fn assign_shifts(
+    db: State<'_, Db>,
+    user_id: Uuid,
+    employee_ids: Vec<String>,
+    dates: Vec<chrono::NaiveDate>,
+    template_id: Option<Uuid>,
+) -> CmdResult<u64> {
+    schedule::assign(&db.pool().await?, user_id, &employee_ids, &dates, template_id).await
+}
+
+#[tauri::command]
+async fn attendance_monitor(db: State<'_, Db>, filter: ReconFilter) -> CmdResult<monitoring::MonitorReport> {
+    monitoring::monitor(&db.pool().await?, &filter).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -262,6 +294,11 @@ pub fn run() {
             reconciliation_reopen,
             working_hours_report,
             dashboard,
+            shift_templates,
+            save_shift_template,
+            shift_roster,
+            assign_shifts,
+            attendance_monitor,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the application")
