@@ -61,7 +61,7 @@ export default function App() {
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-end gap-3 border-b bg-background px-6 py-2 text-sm">
           <span className={cn("text-xs", db?.connected ? "text-emerald-700" : "text-red-600")}>
-            {db == null ? "Connecting…" : db.connected ? `DB: ${db.url}` : "Database not connected"}
+            {db == null ? "Starting database…" : db.connected ? `DB: ${db.url}` : "Database not connected"}
           </span>
           {users.length > 0 && (
             <Select className="h-8 w-56" value={userId} onChange={(e) => setUserId(e.target.value)} title="Acting user">

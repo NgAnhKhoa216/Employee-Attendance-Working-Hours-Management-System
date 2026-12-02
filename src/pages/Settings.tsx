@@ -27,10 +27,12 @@ export default function SettingsPage({ db, onDbChange, user, users, onUsersChang
         <CardHeader><CardTitle>PostgreSQL database</CardTitle></CardHeader>
         <CardContent className="space-y-2 text-sm">
           <div>Status: {db?.connected ? <span className="text-emerald-700">connected ({db.url})</span> : <span className="text-red-700">not connected{db?.error ? `: ${db.error}` : ""}</span>}</div>
-          <Label>Connection URL (stored in the app config folder; DATABASE_URL overrides it)</Label>
+          <p className="text-xs text-muted-foreground">By default the app runs its own database on this PC; nothing needs to be installed. Enter a URL only to use a shared PostgreSQL server instead.</p>
+          <Label>External server URL (optional; DATABASE_URL overrides it)</Label>
           <div className="flex gap-2">
             <Input placeholder="postgres://user:password@localhost:5432/cham_cong" value={url} onChange={(e) => setUrl(e.target.value)} />
             <Button onClick={connect} disabled={!url}>Connect</Button>
+            <Button variant="outline" onClick={() => api.setDatabaseUrl("").then((s) => { onDbChange(s); setMsg(s.connected ? "Using the built-in database." : s.error); }).catch((e) => setMsg(errorText(e)))}>Use built-in</Button>
           </div>
         </CardContent>
       </Card>

@@ -72,8 +72,12 @@ npm run tauri dev          # desktop app with hot reload
 npm run tauri build        # Windows installer in target/release/bundle/
 ```
 
-The app connects to `DATABASE_URL` or, if unset, the URL saved from the Settings page
-(default `postgres://postgres@localhost:5432/cham_cong`). Migrations run on connect.
+Nothing needs to be installed: by default the app starts its own PostgreSQL server
+(bundled in the executable via `postgresql_embedded`) with its data in the app data folder
+(`%APPDATA%\vn.chamcong.attendance\pgdata` on Windows), and stops it on exit. To use a shared server
+instead, set `DATABASE_URL` or enter a URL on the Settings page ("Use built-in" switches back).
+Migrations run on connect. Building the app downloads the PostgreSQL binaries from GitHub once;
+set `GITHUB_TOKEN` if the build hits GitHub's rate limit.
 The default user is `admin` (ADMIN); create MANAGER users in Settings. Only MANAGER/ADMIN can approve.
 
 ### Tests
