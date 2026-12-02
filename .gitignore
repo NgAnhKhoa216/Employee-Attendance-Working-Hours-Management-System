@@ -5,3 +5,4 @@ dist/
 *.xls
 .env
 src-tauri/gen/
+!samples/attendance-log-template.xlsx

@@ -425,3 +425,18 @@ fn real_sample_file() {
     println!("candidates: {} {:?}", preview.candidate_count, status);
     assert!(errors.is_empty());
 }
+
+/// The company's real (blank) template: both worksheets must be detected with every column mapped.
+#[test]
+fn real_template_headers_are_detected() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/attendance-log-template.xlsx");
+    let wb = attendance_core::excel::read_workbook(&path, &ColumnMapping::new()).unwrap();
+    let names: Vec<&str> = wb.sheets.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["Chi nhánh", "Phòng ban"]);
+    for s in &wb.sheets {
+        assert_eq!(s.header_row, Some(2), "{}", s.name);
+        assert!(s.missing_required.is_empty(), "{}: {:?}", s.name, s.missing_required);
+        assert_eq!(s.mapping.len(), 12, "{}: every template column maps to a field", s.name);
+    }
+    assert!(wb.rows.is_empty(), "blank template has no data rows");
+}

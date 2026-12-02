@@ -85,3 +85,4 @@ REAL_SAMPLE_XLSX=/path/to/log.xlsx cargo test -p attendance-core -- --ignored --
 ```
 
 Real attendance files contain personal data and are git-ignored; tests use anonymised fixtures.
+`samples/attendance-log-template.xlsx` is the blank company template (headers only) and is tested by `real_template_headers_are_detected`.
