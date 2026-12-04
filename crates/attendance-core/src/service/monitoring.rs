@@ -292,7 +292,7 @@ pub async fn excuse(pool: &PgPool, user_id: Uuid, employee_id: &str, date: Naive
             .execute(&mut *tx)
             .await
             .map_err(|e| match &e {
-                sqlx::Error::Database(d) if d.code().as_deref() == Some("23503") => AppError::NotFound(format!("employee {employee_id}")),
+                sqlx::Error::Database(d) if d.code().as_deref() == Some("23503") => AppError::NotFound(format!("nhân viên {employee_id}")),
                 _ => e.into(),
             })?;
         }
@@ -311,7 +311,7 @@ pub async fn excuse(pool: &PgPool, user_id: Uuid, employee_id: &str, date: Naive
 /// Writes the problem days (including excused ones) and the per-employee totals to an .xlsx file.
 pub fn export_xlsx(r: &MonitorReport, path: &std::path::Path) -> Result<()> {
     use rust_xlsxwriter::{Format, Workbook};
-    let err = |e: rust_xlsxwriter::XlsxError| AppError::InvalidState(format!("Cannot write Excel file: {e}"));
+    let err = |e: rust_xlsxwriter::XlsxError| AppError::InvalidState(format!("Không ghi được file Excel: {e}"));
     let bold = Format::new().set_bold();
     let hm = |t: &Option<Ts>| t.map(|t| t.format("%H:%M").to_string()).unwrap_or_default();
     let mut wb = Workbook::new();

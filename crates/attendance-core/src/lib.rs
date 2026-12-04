@@ -20,15 +20,15 @@ pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 #[derive(Debug, Error)]
 pub enum AppError {
-    #[error("Database error: {0}")]
+    #[error("Lỗi cơ sở dữ liệu: {0}")]
     Db(#[from] sqlx::Error),
     #[error(transparent)]
     Excel(#[from] excel::ExcelError),
     #[error(transparent)]
     Approval(#[from] approval::ApprovalError),
-    #[error("Not found: {0}")]
+    #[error("Không tìm thấy: {0}")]
     NotFound(String),
-    #[error("Not allowed: {0}")]
+    #[error("Không có quyền: {0}")]
     Forbidden(String),
     #[error("{0}")]
     InvalidState(String),

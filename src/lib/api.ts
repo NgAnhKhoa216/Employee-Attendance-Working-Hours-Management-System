@@ -135,6 +135,9 @@ export interface MonitorReport { days: MonitorDay[]; employees: MonitorEmployee[
 /** <input type="time"> gives "HH:MM"; the backend wants "HH:MM:SS". */
 const withSeconds = (t: string) => (t.length === 5 ? `${t}:00` : t);
 
+export interface ImportBatch { id: string; file_name: string; imported_at: string; imported_by: string; total_rows: number; error_rows: number }
+export interface DeleteResult { raw_records: number; candidates_removed: number; approvals_removed: number; candidates_rebuilt: number }
+
 export const api = {
   dbStatus: () => invoke<DbStatus>("db_status"),
   setDatabaseUrl: (url: string) => invoke<DbStatus>("set_database_url", { url }),
@@ -158,6 +161,8 @@ export const api = {
   shiftRoster: (month: string) => invoke<Roster>("shift_roster", { month }),
   assignShifts: (userId: string, employeeIds: string[], dates: string[], templateId: string | null) =>
     invoke<number>("assign_shifts", { userId, employeeIds, dates, templateId }),
+  importBatches: () => invoke<ImportBatch[]>("import_batches"),
+  deleteImport: (userId: string, batchId: string, dryRun: boolean) => invoke<DeleteResult>("delete_import", { userId, batchId, dryRun }),
   monitor: (filter: ReconFilter) => invoke<MonitorReport>("attendance_monitor", { filter }),
   copyPreviousWeek: (userId: string, weekStart: string, employeeIds: string[] | null) =>
     invoke<number>("copy_previous_week", { userId, weekStart, employeeIds }),

@@ -14,9 +14,9 @@ use crate::domain::{local_offset, RecordType, Ts};
 
 #[derive(Debug, Error)]
 pub enum ExcelError {
-    #[error("Cannot open workbook: {0}")]
+    #[error("Không mở được file Excel: {0}")]
     Open(String),
-    #[error("Cannot read worksheet '{0}': {1}")]
+    #[error("Không đọc được sheet '{0}': {1}")]
     Sheet(String, String),
 }
 

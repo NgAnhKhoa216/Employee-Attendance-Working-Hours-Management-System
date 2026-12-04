@@ -39,7 +39,7 @@ impl ReconFilter {
         let mut to = self.date_to;
         if let Some(m) = self.month.as_deref().filter(|m| !m.is_empty()) {
             let start = NaiveDate::parse_from_str(&format!("{m}-01"), "%Y-%m-%d")
-                .map_err(|_| AppError::Validation(format!("Invalid month '{m}' (expected YYYY-MM)")))?;
+                .map_err(|_| AppError::Validation(format!("Tháng không hợp lệ '{m}' (cần dạng YYYY-MM)")))?;
             let end = start.checked_add_months(chrono::Months::new(1)).unwrap().pred_opt().unwrap();
             from = Some(from.map_or(start, |f| f.max(start)));
             to = Some(to.map_or(end, |t| t.min(end)));
@@ -395,7 +395,7 @@ pub async fn detail(pool: &PgPool, id: Uuid) -> Result<ReconDetail> {
     let item = load_items(pool, &ReconFilter::default(), Some(id))
         .await?
         .pop()
-        .ok_or_else(|| AppError::NotFound(format!("reconciliation {id}")))?;
+        .ok_or_else(|| AppError::NotFound(format!("phiên chấm công {id}")))?;
     let mut versions = Vec::new();
     for row in sqlx::query(sqlx::AssertSqlSafe(format!("{APPROVED_SELECT} WHERE a.reconciliation_id = $1 ORDER BY a.version DESC")))
         .bind(id)
@@ -453,10 +453,10 @@ pub(crate) async fn authorize(tx: &mut Transaction<'_, Postgres>, user_id: Uuid)
         .bind(user_id)
         .fetch_optional(&mut **tx)
         .await?
-        .ok_or_else(|| AppError::Forbidden("unknown user".into()))?;
+        .ok_or_else(|| AppError::Forbidden("người dùng không tồn tại".into()))?;
     let role = UserRole::parse(row.get::<&str, _>("role"));
     if !row.get::<bool, _>("is_active") || !role.is_some_and(UserRole::can_approve) {
-        return Err(AppError::Forbidden("only active managers can review attendance".into()));
+        return Err(AppError::Forbidden("chỉ Quản lý hoặc Quản trị đang hoạt động mới được thực hiện thao tác này".into()));
     }
     Ok(())
 }
@@ -475,7 +475,7 @@ async fn lock(tx: &mut Transaction<'_, Postgres>, id: Uuid) -> Result<Locked> {
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| AppError::NotFound(format!("reconciliation {id}")))?;
+    .ok_or_else(|| AppError::NotFound(format!("phiên chấm công {id}")))?;
     Ok(Locked {
         status: ReconStatus::parse(row.get("status")).expect("status constraint"),
         employee_id: row.get("employee_id"),
@@ -527,7 +527,7 @@ async fn set_status(tx: &mut Transaction<'_, Postgres>, id: Uuid, s: ReconStatus
 fn require_reason(reason: &str, what: &str) -> Result<String> {
     let r = reason.trim();
     if r.is_empty() {
-        return Err(AppError::Validation(format!("A reason is required to {what}")));
+        return Err(AppError::Validation(format!("Cần nhập lý do để {what}")));
     }
     Ok(r.to_string())
 }
@@ -539,10 +539,10 @@ pub async fn approve(pool: &PgPool, id: Uuid, user_id: Uuid, req: &ApprovalReque
     let rec = lock(&mut tx, id).await?;
     match rec.status {
         ReconStatus::Approved => {
-            return Err(AppError::InvalidState("Already approved: reopen it before approving again".into()))
+            return Err(AppError::InvalidState("Phiên đã được duyệt: hãy mở lại trước khi duyệt lần nữa".into()))
         }
         ReconStatus::Rejected => {
-            return Err(AppError::InvalidState("Rejected: reopen it before approving".into()))
+            return Err(AppError::InvalidState("Phiên đã bị đánh dấu không hợp lệ: hãy mở lại trước khi duyệt".into()))
         }
         _ => {}
     }
@@ -586,7 +586,7 @@ pub async fn approve(pool: &PgPool, id: Uuid, user_id: Uuid, req: &ApprovalReque
     .await
     .map_err(|e| match &e {
         sqlx::Error::Database(d) if d.code().as_deref() == Some("23P01") => AppError::InvalidState(
-            "This session overlaps another approved session of the same employee; the time would be counted twice".into(),
+            "Phiên này trùng giờ (overlaps) với một phiên đã duyệt khác của cùng nhân viên; giờ công sẽ bị tính hai lần".into(),
         ),
         _ => AppError::Db(e),
     })?;
@@ -634,7 +634,7 @@ pub async fn keep_pending(pool: &PgPool, id: Uuid, user_id: Uuid, note: Option<&
     authorize(&mut tx, user_id).await?;
     let rec = lock(&mut tx, id).await?;
     if matches!(rec.status, ReconStatus::Approved | ReconStatus::Rejected) {
-        return Err(AppError::InvalidState("Reopen the record first".into()));
+        return Err(AppError::InvalidState("Hãy mở lại phiên trước".into()));
     }
     set_status(&mut tx, id, ReconStatus::Pending, None).await?;
     log(&mut tx, id, None, "KEEP_PENDING", rec.status, ReconStatus::Pending, user_id, note).await?;
@@ -643,12 +643,12 @@ pub async fn keep_pending(pool: &PgPool, id: Uuid, user_id: Uuid, note: Option<&
 }
 
 pub async fn reject(pool: &PgPool, id: Uuid, user_id: Uuid, reason: &str) -> Result<()> {
-    let reason = require_reason(reason, "mark a record invalid")?;
+    let reason = require_reason(reason, "đánh dấu không hợp lệ")?;
     let mut tx = pool.begin().await?;
     authorize(&mut tx, user_id).await?;
     let rec = lock(&mut tx, id).await?;
     if matches!(rec.status, ReconStatus::Approved | ReconStatus::Rejected) {
-        return Err(AppError::InvalidState("Reopen the record first".into()));
+        return Err(AppError::InvalidState("Hãy mở lại phiên trước".into()));
     }
     set_status(&mut tx, id, ReconStatus::Rejected, Some(&reason)).await?;
     log(&mut tx, id, None, "REJECT", rec.status, ReconStatus::Rejected, user_id, Some(&reason)).await?;
@@ -658,12 +658,12 @@ pub async fn reject(pool: &PgPool, id: Uuid, user_id: Uuid, reason: &str) -> Res
 
 /// Invalidates the current approval (kept as SUPERSEDED version) until the record is approved again.
 pub async fn reopen(pool: &PgPool, id: Uuid, user_id: Uuid, reason: &str) -> Result<()> {
-    let reason = require_reason(reason, "reopen a record")?;
+    let reason = require_reason(reason, "mở lại phiên")?;
     let mut tx = pool.begin().await?;
     authorize(&mut tx, user_id).await?;
     let rec = lock(&mut tx, id).await?;
     if !matches!(rec.status, ReconStatus::Approved | ReconStatus::Rejected) {
-        return Err(AppError::InvalidState("Only approved or rejected records can be reopened".into()));
+        return Err(AppError::InvalidState("Chỉ mở lại được phiên đã duyệt hoặc đã đánh dấu không hợp lệ".into()));
     }
     let superseded: Option<Uuid> = sqlx::query_scalar(
         "UPDATE approved_attendance SET status = 'SUPERSEDED' WHERE reconciliation_id = $1 AND status = 'APPROVED' RETURNING id",

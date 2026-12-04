@@ -54,6 +54,16 @@ date, shift and session kind, and compared by a content hash of their source rec
 * changed, **approved** → approval untouched and still official, candidate flagged `source_changed`;
   the manager reopens and approves again to use the new data
 
+### Deleting an imported file
+
+*Nhập Excel → File đã nhập → Xóa* removes one imported file: its raw rows and every session built
+from them, including their approvals (the confirmation shows the counts from a dry run first). Sessions
+that only kept the file as replaced history keep running on their current data. Employee/day/shift
+groups that another, still imported file also covers are rebuilt from the newest such file, so deleting
+an old file after importing a corrected one leaves exactly the new file's data. The batch row stays as
+an audit record (`deleted_at`, `deleted_by`); the immutability triggers allow this one transaction only
+(`app.purge_import`). Shifts, rosters and accepted excuses are not touched.
+
 ## Shifts, lateness and missing check-ins
 
 *Shift Schedule* defines shifts (start, end, allowed lateness in minutes; an end at or before the start
@@ -96,7 +106,7 @@ npm run tauri build        # Windows installer in target/release/bundle/
 Nothing needs to be installed: by default the app starts its own PostgreSQL server
 (bundled in the executable via `postgresql_embedded`) with its data in the app data folder
 (`%APPDATA%\vn.chamcong.attendance\pgdata` on Windows), and stops it on exit. To use a shared server
-instead, set `DATABASE_URL` or enter a URL on the Settings page ("Use built-in" switches back).
+instead, set `DATABASE_URL` or enter a URL on the Settings page ("Dùng CSDL có sẵn" switches back).
 Migrations run on connect. Building the app downloads the PostgreSQL binaries from GitHub once;
 set `GITHUB_TOKEN` if the build hits GitHub's rate limit.
 The default user is `admin` (ADMIN); create MANAGER users in Settings. Only MANAGER/ADMIN can approve.

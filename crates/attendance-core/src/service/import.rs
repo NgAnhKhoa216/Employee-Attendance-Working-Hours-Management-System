@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
@@ -10,7 +11,8 @@ use uuid::Uuid;
 use crate::domain::{ReconStatus, RecordType, SourceRecord};
 use crate::excel::{self, ColumnMapping, ParsedRow, ParsedWorkbook, SheetInfo};
 use crate::matching::{build_candidates, CandidatePlan};
-use crate::Result;
+use crate::service::reconciliation::authorize;
+use crate::{AppError, Result};
 
 #[derive(Debug, Serialize)]
 pub struct RowIssue {
@@ -76,7 +78,7 @@ pub async fn preview(pool: &PgPool, path: &Path, mapping: &ColumnMapping) -> Res
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let mut p = preview_rows(&wb, &name);
     p.previously_imported_at = sqlx::query_scalar(
-        "SELECT max(imported_at) FROM import_batches WHERE file_hash = $1",
+        "SELECT max(imported_at) FROM import_batches WHERE file_hash = $1 AND deleted_at IS NULL",
     )
     .bind(&wb.file_hash)
     .fetch_one(pool)
@@ -347,4 +349,185 @@ async fn history(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+#[derive(Debug, Serialize)]
+pub struct ImportBatch {
+    pub id: Uuid,
+    pub file_name: String,
+    pub imported_at: DateTime<Utc>,
+    pub imported_by: String,
+    pub total_rows: i32,
+    pub error_rows: i32,
+}
+
+/// Imported files that have not been deleted, newest first.
+pub async fn batches(pool: &PgPool) -> Result<Vec<ImportBatch>> {
+    Ok(sqlx::query(
+        "SELECT b.id, b.file_name, b.imported_at, u.display_name, b.total_rows, b.error_rows
+         FROM import_batches b JOIN app_users u ON u.id = b.imported_by
+         WHERE b.deleted_at IS NULL ORDER BY b.imported_at DESC",
+    )
+    .fetch_all(pool)
+    .await?
+    .iter()
+    .map(|r| ImportBatch {
+        id: r.get("id"),
+        file_name: r.get("file_name"),
+        imported_at: r.get("imported_at"),
+        imported_by: r.get("display_name"),
+        total_rows: r.get("total_rows"),
+        error_rows: r.get("error_rows"),
+    })
+    .collect())
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct DeleteResult {
+    pub raw_records: u64,
+    /// Sessions removed because they were built from this file.
+    pub candidates_removed: u64,
+    /// Approved sessions (official hours) lost with them.
+    pub approvals_removed: u64,
+    /// Sessions rebuilt from another, still imported file that has the same employee/day/shift.
+    pub candidates_rebuilt: usize,
+}
+
+/// Deletes an imported file: its raw rows and every session built from them (with their approvals).
+/// Days that another imported file also covers are rebuilt from the newest such file.
+/// `dry_run` computes the same counts and rolls back, for the confirmation dialog.
+pub async fn delete_batch(pool: &PgPool, user_id: Uuid, batch_id: Uuid, dry_run: bool) -> Result<DeleteResult> {
+    let mut tx = pool.begin().await?;
+    authorize(&mut tx, user_id).await?;
+    let live: Option<bool> = sqlx::query_scalar("SELECT deleted_at IS NULL FROM import_batches WHERE id = $1 FOR UPDATE")
+        .bind(batch_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if live != Some(true) {
+        return Err(AppError::NotFound("file đã nhập".into()));
+    }
+    sqlx::query("SELECT set_config('app.purge_import', 'on', true)").execute(&mut *tx).await?;
+
+    // Sessions that only keep this file as replaced (inactive) history and whose approval doesn't use it:
+    // drop those links, keep the session.
+    sqlx::query(
+        "CREATE TEMP TABLE purge_links ON COMMIT DROP AS
+         SELECT s.reconciliation_id AS rid, bool_or(s.is_active) AS uses_active
+         FROM reconciliation_sources s JOIN raw_attendance_records r ON r.id = s.raw_record_id
+         WHERE r.import_batch_id = $1 GROUP BY s.reconciliation_id",
+    )
+    .bind(batch_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "CREATE TEMP TABLE purge_recon ON COMMIT DROP AS
+         SELECT c.id, c.employee_id, c.attendance_date, c.shift_id FROM attendance_reconciliation c JOIN purge_links l ON l.rid = c.id
+         WHERE l.uses_active
+            OR NOT EXISTS (SELECT 1 FROM reconciliation_sources s WHERE s.reconciliation_id = c.id AND s.is_active)
+            OR EXISTS (SELECT 1 FROM approved_attendance a JOIN attendance_field_selections f ON f.approved_attendance_id = a.id
+                       JOIN raw_attendance_records r ON r.id = f.source_raw_record_id
+                       WHERE a.reconciliation_id = c.id AND r.import_batch_id = $1)",
+    )
+    .bind(batch_id)
+    .execute(&mut *tx)
+    .await?;
+
+    let approvals_removed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM approved_attendance WHERE status = 'APPROVED' AND reconciliation_id IN (SELECT id FROM purge_recon)",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    for sql in [
+        "DELETE FROM attendance_approval_history WHERE reconciliation_id IN (SELECT id FROM purge_recon)",
+        "DELETE FROM attendance_field_selections WHERE approved_attendance_id IN
+           (SELECT id FROM approved_attendance WHERE reconciliation_id IN (SELECT id FROM purge_recon))",
+        "DELETE FROM approved_attendance WHERE reconciliation_id IN (SELECT id FROM purge_recon)",
+        "DELETE FROM reconciliation_sources WHERE reconciliation_id IN (SELECT id FROM purge_recon)",
+    ] {
+        sqlx::query(sql).execute(&mut *tx).await?;
+    }
+    let candidates_removed = sqlx::query("DELETE FROM attendance_reconciliation WHERE id IN (SELECT id FROM purge_recon)")
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    sqlx::query(
+        "DELETE FROM reconciliation_sources s USING raw_attendance_records r
+         WHERE r.id = s.raw_record_id AND r.import_batch_id = $1",
+    )
+    .bind(batch_id)
+    .execute(&mut *tx)
+    .await?;
+    let raw_records = sqlx::query("DELETE FROM raw_attendance_records WHERE import_batch_id = $1")
+        .bind(batch_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    sqlx::query("UPDATE import_batches SET deleted_at = now(), deleted_by = $2 WHERE id = $1")
+        .bind(batch_id)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("SELECT set_config('app.purge_import', 'off', true)").execute(&mut *tx).await?;
+
+    // Rebuild emptied employee/day/shift groups from the newest remaining file that has them.
+    let rows = sqlx::query(
+        "WITH emptied AS (
+             SELECT DISTINCT p.employee_id, p.attendance_date, p.shift_id FROM purge_recon p
+             WHERE NOT EXISTS (SELECT 1 FROM attendance_reconciliation c
+                               WHERE c.employee_id = p.employee_id AND c.attendance_date = p.attendance_date AND c.shift_id = p.shift_id)),
+         pick AS (
+             SELECT DISTINCT ON (e.employee_id, e.attendance_date, e.shift_id) e.employee_id, e.attendance_date, e.shift_id, b.id AS batch_id
+             FROM emptied e
+             JOIN raw_attendance_records r ON r.employee_id = e.employee_id AND r.attendance_date = e.attendance_date AND r.shift_id = e.shift_id
+             JOIN import_batches b ON b.id = r.import_batch_id AND b.deleted_at IS NULL
+             ORDER BY e.employee_id, e.attendance_date, e.shift_id, b.imported_at DESC)
+         SELECT r.id, r.employee_id, r.attendance_date, s.code, r.record_type, r.check_in_at, r.check_out_at,
+                r.check_in_location, r.check_out_location, r.content_hash, p.batch_id, r.shift_id
+         FROM pick p
+         JOIN raw_attendance_records r ON r.import_batch_id = p.batch_id AND r.employee_id = p.employee_id
+              AND r.attendance_date = p.attendance_date AND r.shift_id = p.shift_id
+         JOIN shifts s ON s.id = r.shift_id
+         WHERE cardinality(r.validation_errors) = 0
+         ORDER BY r.worksheet, r.row_number",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut by_batch: BTreeMap<Uuid, Vec<SourceRecord>> = BTreeMap::new();
+    let mut shift_ids: HashMap<String, Uuid> = HashMap::new();
+    for r in &rows {
+        let Some(record_type) = RecordType::parse(r.get("record_type")).filter(|t| t.source_type().is_some()) else { continue };
+        let tz = crate::domain::local_offset();
+        shift_ids.insert(r.get("code"), r.get("shift_id"));
+        by_batch.entry(r.get("batch_id")).or_default().push(SourceRecord {
+            raw_id: r.get("id"),
+            employee_id: r.get("employee_id"),
+            attendance_date: r.get::<NaiveDate, _>("attendance_date"),
+            shift: r.get("code"),
+            record_type,
+            check_in: r.get::<Option<DateTime<Utc>>, _>("check_in_at").map(|t| t.with_timezone(&tz)),
+            check_out: r.get::<Option<DateTime<Utc>>, _>("check_out_at").map(|t| t.with_timezone(&tz)),
+            check_in_location: r.get("check_in_location"),
+            check_out_location: r.get("check_out_location"),
+            content_hash: r.get("content_hash"),
+        });
+    }
+    let mut rebuilt = ImportResult::default();
+    for (batch, records) in &by_batch {
+        for plan in build_candidates(records) {
+            apply_plan(&mut tx, &plan, records, &shift_ids, *batch, &mut rebuilt).await?;
+        }
+    }
+
+    let result = DeleteResult {
+        raw_records,
+        candidates_removed,
+        approvals_removed: approvals_removed as u64,
+        candidates_rebuilt: rebuilt.candidates_created,
+    };
+    if dry_run {
+        tx.rollback().await?;
+    } else {
+        tx.commit().await?;
+    }
+    Ok(result)
 }

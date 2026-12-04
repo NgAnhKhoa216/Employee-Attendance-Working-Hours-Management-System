@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlarmClock, BarChart3, CalendarDays, ClipboardCheck, Clock, FileUp, Settings as SettingsIcon } from "lucide-react";
 import { api, errorText, type DbStatus, type User } from "@/lib/api";
+import { ROLE_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/input";
 import DashboardPage from "@/pages/Dashboard";
@@ -12,13 +13,13 @@ import SchedulePage from "@/pages/Schedule";
 import SettingsPage from "@/pages/Settings";
 
 const PAGES = [
-  { id: "dashboard", label: "Dashboard", icon: BarChart3 },
-  { id: "monitoring", label: "Late & Missing", icon: AlarmClock },
-  { id: "schedule", label: "Shift Schedule", icon: CalendarDays },
-  { id: "import", label: "Import Excel", icon: FileUp },
-  { id: "reconciliation", label: "Attendance Reconciliation", icon: ClipboardCheck },
-  { id: "reports", label: "Working Hours", icon: Clock },
-  { id: "settings", label: "Settings", icon: SettingsIcon },
+  { id: "dashboard", label: "Tổng quan", icon: BarChart3 },
+  { id: "monitoring", label: "Đi trễ & quên chấm công", icon: AlarmClock },
+  { id: "schedule", label: "Phân ca", icon: CalendarDays },
+  { id: "import", label: "Nhập Excel", icon: FileUp },
+  { id: "reconciliation", label: "Đối chiếu chấm công", icon: ClipboardCheck },
+  { id: "reports", label: "Giờ công (đã duyệt)", icon: Clock },
+  { id: "settings", label: "Cài đặt", icon: SettingsIcon },
 ] as const;
 type PageId = (typeof PAGES)[number]["id"];
 
@@ -65,12 +66,12 @@ export default function App() {
       <main className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-end gap-3 border-b bg-background px-6 py-2 text-sm">
           <span className={cn("text-xs", db?.connected ? "text-emerald-700" : "text-red-600")}>
-            {db == null ? "Starting database…" : db.connected ? `DB: ${db.url}` : "Database not connected"}
+            {db == null ? "Đang khởi động cơ sở dữ liệu…" : db.connected ? `CSDL: ${db.url}` : "Chưa kết nối cơ sở dữ liệu"}
           </span>
           {users.length > 0 && (
-            <Select className="h-8 w-56" value={userId} onChange={(e) => setUserId(e.target.value)} title="Acting user">
+            <Select className="h-8 w-56" value={userId} onChange={(e) => setUserId(e.target.value)} title="Người đang thao tác">
               {users.filter((u) => u.is_active).map((u) => (
-                <option key={u.id} value={u.id}>{u.display_name} ({u.role})</option>
+                <option key={u.id} value={u.id}>{u.display_name} ({ROLE_LABEL[u.role] ?? u.role})</option>
               ))}
             </Select>
           )}

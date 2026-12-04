@@ -359,3 +359,39 @@ async fn real_sample_import() {
     assert_eq!(again.candidates_unchanged, first.candidates_created);
     assert_eq!(dash.total_approved_minutes, 0);
 }
+
+#[tokio::test]
+async fn t20_deleting_an_old_import_removes_its_leftovers_and_keeps_the_new_file() {
+    let Some(pool) = test_db().await else { return };
+    let old = import::commit_parsed(&pool, &workbook(NOV_1), "old.xlsx", ADMIN).await.unwrap().batch_id;
+    // The new file no longer has employee 0236; everything else is identical.
+    let newer: Vec<Row> = NOV_1.iter().copied().filter(|r| r.0 != "0236").collect();
+    let new = import::commit_parsed(&pool, &workbook(&newer), "new.xlsx", ADMIN).await.unwrap().batch_id;
+    assert!(items(&pool).await.iter().any(|i| i.employee_id == "0236"), "leftover from the old file");
+
+    let pair = find(&items(&pool).await, "0058", 1, "ATTENDANCE").id;
+    recon::approve(&pool, pair, ADMIN, &approve_source(SourceType::CheckinOut)).await.unwrap();
+    let viewer = users::create(&pool, ADMIN, "viewer", "Viewer", "VIEWER").await.unwrap();
+    assert!(matches!(import::delete_batch(&pool, viewer, old, false).await, Err(AppError::Forbidden(_))));
+
+    let preview = import::delete_batch(&pool, ADMIN, old, true).await.unwrap();
+    assert_eq!((preview.raw_records, preview.approvals_removed), (8, 1));
+    assert_eq!(items(&pool).await.len(), 4, "dry run changes nothing");
+
+    let res = import::delete_batch(&pool, ADMIN, old, false).await.unwrap();
+    assert_eq!((res.candidates_removed, res.candidates_rebuilt), (4, 3));
+    let after = items(&pool).await;
+    assert!(!after.iter().any(|i| i.employee_id == "0236"));
+    assert_eq!(after.len(), 3, "0058 pair, QR-only, work confirmation rebuilt from the new file");
+    assert!(after.iter().all(|i| i.status != "APPROVED" && i.sources.iter().all(|s| s.import_batch_id == new)));
+    let listed = import::batches(&pool).await.unwrap();
+    assert_eq!(listed.iter().map(|b| b.id).collect::<Vec<_>>(), vec![new]);
+    assert!(matches!(import::delete_batch(&pool, ADMIN, old, false).await, Err(AppError::NotFound(_))));
+
+    import::delete_batch(&pool, ADMIN, new, false).await.unwrap();
+    assert!(items(&pool).await.is_empty());
+    let raw: i64 = sqlx::query_scalar("SELECT count(*) FROM raw_attendance_records").fetch_one(&pool).await.unwrap();
+    assert_eq!(raw, 0);
+    // The protection is back on outside the delete.
+    assert!(sqlx::query("DELETE FROM import_batches").execute(&pool).await.is_err());
+}

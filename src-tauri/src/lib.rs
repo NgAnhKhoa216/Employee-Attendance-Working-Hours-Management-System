@@ -35,7 +35,7 @@ impl Db {
             .read()
             .await
             .clone()
-            .ok_or_else(|| AppError::InvalidState("Database is not connected. Open Settings to configure it.".into()))
+            .ok_or_else(|| AppError::InvalidState("Chưa kết nối cơ sở dữ liệu. Vào Cài đặt để thiết lập.".into()))
     }
 }
 
@@ -64,7 +64,7 @@ async fn start_embedded(dir: PathBuf, db: &Db) -> CmdResult<String> {
     if let Some(pg) = slot.as_ref() {
         return Ok(pg.settings().url(EMBEDDED_DB));
     }
-    let err = |e: &dyn std::fmt::Display| AppError::InvalidState(format!("Built-in database failed to start: {e}"));
+    let err = |e: &dyn std::fmt::Display| AppError::InvalidState(format!("Không khởi động được cơ sở dữ liệu có sẵn: {e}"));
     std::fs::create_dir_all(&dir).map_err(|e| err(&e))?;
     // The password is fixed at first initialisation, so it must survive restarts.
     let pass_path = dir.join("db-password");
@@ -103,17 +103,17 @@ async fn connect(url: &str) -> CmdResult<PgPool> {
         .connect(url)
         .await
         .map_err(friendly)?;
-    MIGRATOR.run(&pool).await.map_err(|e| AppError::InvalidState(format!("Migration failed: {e}")))?;
+    MIGRATOR.run(&pool).await.map_err(|e| AppError::InvalidState(format!("Cập nhật cấu trúc dữ liệu thất bại: {e}")))?;
     Ok(pool)
 }
 
 fn friendly(e: sqlx::Error) -> AppError {
     match &e {
         sqlx::Error::PoolTimedOut | sqlx::Error::Io(_) => AppError::InvalidState(
-            "Cannot reach a PostgreSQL server at this address. Install PostgreSQL (or start its service) and check the host and port.".into(),
+            "Không kết nối được máy chủ PostgreSQL ở địa chỉ này. Hãy cài PostgreSQL (hoặc bật dịch vụ) và kiểm tra host, cổng.".into(),
         ),
         sqlx::Error::Database(d) if d.code().as_deref() == Some("28P01") => {
-            AppError::InvalidState("PostgreSQL rejected the user name or password.".into())
+            AppError::InvalidState("PostgreSQL từ chối tên đăng nhập hoặc mật khẩu.".into())
         }
         _ => AppError::Db(e),
     }
@@ -138,7 +138,7 @@ fn redact(url: &str) -> String {
     }
 }
 
-const BUILTIN_LABEL: &str = "Built-in database (on this PC)";
+const BUILTIN_LABEL: &str = "có sẵn trên máy này";
 
 #[tauri::command]
 async fn db_status(app: AppHandle, db: State<'_, Db>) -> CmdResult<DbStatus> {
@@ -169,7 +169,7 @@ async fn db_status(app: AppHandle, db: State<'_, Db>) -> CmdResult<DbStatus> {
 /// Switches to an external PostgreSQL server; an empty URL switches back to the built-in database.
 #[tauri::command]
 async fn set_database_url(app: AppHandle, db: State<'_, Db>, url: String) -> CmdResult<DbStatus> {
-    let path = config_path(&app).ok_or_else(|| AppError::InvalidState("No config folder".into()))?;
+    let path = config_path(&app).ok_or_else(|| AppError::InvalidState("Không tìm thấy thư mục cấu hình".into()))?;
     if url.trim().is_empty() {
         let _ = std::fs::remove_file(&path);
         *db.pool.write().await = None;
@@ -178,7 +178,7 @@ async fn set_database_url(app: AppHandle, db: State<'_, Db>, url: String) -> Cmd
     let pool = connect(&url).await?;
     let _ = std::fs::create_dir_all(path.parent().unwrap());
     std::fs::write(&path, serde_json::to_string(&DbConfig { url: url.clone() }).unwrap())
-        .map_err(|e| AppError::InvalidState(format!("Cannot save settings: {e}")))?;
+        .map_err(|e| AppError::InvalidState(format!("Không lưu được cài đặt: {e}")))?;
     *db.pool.write().await = Some(pool);
     Ok(DbStatus { connected: true, url: redact(&url), error: None })
 }
@@ -290,6 +290,16 @@ async fn export_monitor(db: State<'_, Db>, filter: ReconFilter, path: String) ->
     monitoring::export_xlsx(&report, path.as_ref())
 }
 
+#[tauri::command]
+async fn import_batches(db: State<'_, Db>) -> CmdResult<Vec<import::ImportBatch>> {
+    import::batches(&db.pool().await?).await
+}
+
+#[tauri::command]
+async fn delete_import(db: State<'_, Db>, user_id: Uuid, batch_id: Uuid, dry_run: bool) -> CmdResult<import::DeleteResult> {
+    import::delete_batch(&db.pool().await?, user_id, batch_id, dry_run).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -318,6 +328,8 @@ pub fn run() {
             copy_previous_week,
             excuse_day,
             export_monitor,
+            import_batches,
+            delete_import,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the application")
@@ -335,7 +347,7 @@ mod tests {
     /// Downloads nothing: the PostgreSQL binaries are bundled at build time.
     #[tokio::test]
     async fn builtin_database_starts_migrates_and_restarts() {
-        assert!(super::connect("postgres://postgres@127.0.0.1:1/x").await.unwrap_err().to_string().contains("Cannot reach"));
+        assert!(super::connect("postgres://postgres@127.0.0.1:1/x").await.unwrap_err().to_string().contains("Không kết nối được"));
         let dir = tempfile::tempdir().unwrap();
         for _ in 0..2 {
             let db = super::Db::default();
