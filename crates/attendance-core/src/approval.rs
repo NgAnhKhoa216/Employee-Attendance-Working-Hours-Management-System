@@ -81,23 +81,23 @@ impl ResolvedApproval {
 
 #[derive(Debug, Error, PartialEq)]
 pub enum ApprovalError {
-    #[error("Candidate has no {0} record; use Custom Merge")]
+    #[error("Phiên không có bản ghi {0}; hãy dùng Tự chọn từng trường")]
     NoSuchSource(String),
-    #[error("Candidate has {0} {1} records; pick the records field by field with Custom Merge")]
+    #[error("Phiên có {0} bản ghi {1}; hãy chọn từng trường bằng Tự chọn từng trường")]
     AmbiguousSource(usize, String),
-    #[error("Record {0} does not belong to this candidate")]
+    #[error("Bản ghi {0} không thuộc phiên này")]
     ForeignRecord(Uuid),
-    #[error("The selected source has no value for {0}")]
+    #[error("Nguồn đã chọn không có giá trị cho {0}")]
     MissingValue(&'static str),
-    #[error("Invalid date-time for {0}: '{1}'")]
+    #[error("Ngày giờ không hợp lệ cho {0}: '{1}'")]
     InvalidDateTime(&'static str, String),
-    #[error("{0} is required and cannot be left empty")]
+    #[error("{0} là bắt buộc, không được để trống")]
     Required(&'static str),
-    #[error("Check-out must be after check-in")]
+    #[error("Giờ ra phải sau giờ vào")]
     CheckOutBeforeCheckIn,
-    #[error("Session is longer than {MAX_SESSION_HOURS} hours")]
+    #[error("Phiên dài hơn {MAX_SESSION_HOURS} giờ")]
     TooLong,
-    #[error("A reason is required for manual adjustments")]
+    #[error("Cần nhập lý do cho giá trị nhập tay")]
     ReasonRequired,
 }
 

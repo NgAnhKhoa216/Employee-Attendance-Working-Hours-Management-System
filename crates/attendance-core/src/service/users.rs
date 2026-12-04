@@ -36,11 +36,11 @@ pub async fn create(pool: &PgPool, acting_user: Uuid, username: &str, display_na
         .fetch_optional(pool)
         .await?;
     if acting.as_deref() != Some(UserRole::Admin.as_str()) {
-        return Err(AppError::Forbidden("only administrators can create users".into()));
+        return Err(AppError::Forbidden("chỉ Quản trị mới được tạo người dùng".into()));
     }
-    let role = UserRole::parse(role).ok_or_else(|| AppError::Validation(format!("unknown role {role}")))?;
+    let role = UserRole::parse(role).ok_or_else(|| AppError::Validation(format!("vai trò không hợp lệ: {role}")))?;
     if username.trim().is_empty() || display_name.trim().is_empty() {
-        return Err(AppError::Validation("username and display name are required".into()));
+        return Err(AppError::Validation("cần nhập tên đăng nhập và tên hiển thị".into()));
     }
     Ok(sqlx::query_scalar("INSERT INTO app_users (username, display_name, role) VALUES ($1, $2, $3) RETURNING id")
         .bind(username.trim())

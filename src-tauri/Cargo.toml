@@ -1,6 +1,6 @@
 [package]
 name = "attendance-app"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Employee attendance & working hours desktop app (Tauri 2)"
 

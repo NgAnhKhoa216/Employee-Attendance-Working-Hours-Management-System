@@ -63,13 +63,13 @@ pub async fn templates(pool: &PgPool) -> Result<Vec<ShiftTemplate>> {
 pub async fn save_template(pool: &PgPool, user_id: Uuid, t: &ShiftTemplate) -> Result<Uuid> {
     let name = t.name.trim();
     if name.is_empty() {
-        return Err(AppError::Validation("Shift name is required".into()));
+        return Err(AppError::Validation("Cần nhập tên ca".into()));
     }
     if t.start_time == t.end_time {
-        return Err(AppError::Validation("Shift start and end time cannot be the same".into()));
+        return Err(AppError::Validation("Giờ vào và giờ ra của ca không được trùng nhau".into()));
     }
     if !(0..=240).contains(&t.grace_minutes) {
-        return Err(AppError::Validation("Allowed lateness must be between 0 and 240 minutes".into()));
+        return Err(AppError::Validation("Số phút cho phép trễ phải từ 0 đến 240".into()));
     }
     let mut tx = pool.begin().await?;
     authorize(&mut tx, user_id).await?;
@@ -90,7 +90,7 @@ pub async fn save_template(pool: &PgPool, user_id: Uuid, t: &ShiftTemplate) -> R
     let id: Uuid = match res {
         Ok(id) => id,
         Err(sqlx::Error::Database(d)) if d.code().as_deref() == Some("23505") => {
-            return Err(AppError::Validation(format!("A shift named '{name}' already exists")))
+            return Err(AppError::Validation(format!("Đã có ca tên '{name}'")))
         }
         Err(e) => return Err(e.into()),
     };
@@ -132,7 +132,7 @@ pub async fn assign(
     template_id: Option<Uuid>,
 ) -> Result<u64> {
     if dates.len() > MAX_DATES {
-        return Err(AppError::Validation(format!("At most {MAX_DATES} days can be assigned at once")));
+        return Err(AppError::Validation(format!("Mỗi lần chỉ gán tối đa {MAX_DATES} ngày")));
     }
     let mut tx = pool.begin().await?;
     authorize(&mut tx, user_id).await?;
@@ -143,7 +143,7 @@ pub async fn assign(
                 .fetch_optional(&mut *tx)
                 .await?;
             if active != Some(true) {
-                return Err(AppError::Validation("This shift does not exist or is inactive".into()));
+                return Err(AppError::Validation("Ca này không tồn tại hoặc đã ngưng dùng".into()));
             }
             sqlx::query(
                 "INSERT INTO shift_assignments (employee_id, work_date, template_id, assigned_by)

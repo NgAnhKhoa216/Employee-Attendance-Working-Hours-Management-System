@@ -14,14 +14,14 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 const problem = (d: MonitorDay) => d.late_minutes != null || d.missing_check_in || d.missing_check_out || d.absent;
 const counted = (d: MonitorDay) => !d.excuse_note;
 const ISSUES = {
-  any: { label: "Any problem (not excused)", test: (d: MonitorDay) => problem(d) && counted(d) },
-  late: { label: "Late", test: (d: MonitorDay) => d.late_minutes != null && counted(d) },
-  missing_check_in: { label: "Forgot check-in", test: (d: MonitorDay) => d.missing_check_in && counted(d) },
-  missing_check_out: { label: "Forgot check-out", test: (d: MonitorDay) => d.missing_check_out && counted(d) },
-  absent: { label: "No attendance on a scheduled day", test: (d: MonitorDay) => d.absent && counted(d) },
-  excused: { label: "Excused (reason accepted)", test: (d: MonitorDay) => problem(d) && !counted(d) },
-  no_shift: { label: "Worked without a shift assigned", test: (d: MonitorDay) => d.no_shift },
-  all: { label: "All days", test: () => true },
+  any: { label: "Mọi vi phạm (chưa có lý do)", test: (d: MonitorDay) => problem(d) && counted(d) },
+  late: { label: "Đi trễ", test: (d: MonitorDay) => d.late_minutes != null && counted(d) },
+  missing_check_in: { label: "Quên check-in", test: (d: MonitorDay) => d.missing_check_in && counted(d) },
+  missing_check_out: { label: "Quên check-out", test: (d: MonitorDay) => d.missing_check_out && counted(d) },
+  absent: { label: "Có ca nhưng không chấm công", test: (d: MonitorDay) => d.absent && counted(d) },
+  excused: { label: "Đã chấp nhận lý do", test: (d: MonitorDay) => problem(d) && !counted(d) },
+  no_shift: { label: "Đi làm nhưng chưa gán ca", test: (d: MonitorDay) => d.no_shift },
+  all: { label: "Tất cả các ngày", test: () => true },
 } as const;
 export type Issue = keyof typeof ISSUES;
 
@@ -52,17 +52,17 @@ export function MonitorCards({ t, onPick }: { t: MonitorCounts; onPick?: (i: Iss
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-4 gap-3">
-        {card("Days checked in", t.check_in_days, `${t.scheduled_days.toLocaleString()} scheduled shift-days`, "", "all")}
-        {card("Late arrivals", t.late, `${fmtMinutes(t.late_minutes)} late in total`, "text-amber-700", "late")}
-        {card("Forgot check-in", t.missing_check_in, "Has a check-out but no check-in", "text-red-700", "missing_check_in")}
-        {card("Forgot check-out", t.missing_check_out, "Has a check-in but no check-out", "text-red-700", "missing_check_out")}
+        {card("Ngày có check-in", t.check_in_days, `${t.scheduled_days.toLocaleString()} ngày có ca`, "", "all")}
+        {card("Lượt đi trễ", t.late, `Tổng trễ ${fmtMinutes(t.late_minutes)}`, "text-amber-700", "late")}
+        {card("Quên check-in", t.missing_check_in, "Có giờ ra nhưng không có giờ vào", "text-red-700", "missing_check_in")}
+        {card("Quên check-out", t.missing_check_out, "Có giờ vào nhưng không có giờ ra", "text-red-700", "missing_check_out")}
       </div>
       {(t.no_shift > 0 || t.absent > 0) && (
         <div className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>
-            {t.no_shift > 0 && <>{t.no_shift.toLocaleString()} worked day(s) have no shift assigned, so lateness can't be checked for them. Assign shifts in Shift Schedule. </>}
-            {t.absent > 0 && <>{t.absent.toLocaleString()} scheduled day(s) have no attendance and no leave.</>}
+            {t.no_shift > 0 && <>{t.no_shift.toLocaleString()} ngày đi làm chưa được gán ca nên chưa tính được đi trễ. Hãy gán ca ở trang Phân ca. </>}
+            {t.absent > 0 && <>{t.absent.toLocaleString()} ngày có ca nhưng không chấm công và không có đơn phép.</>}
           </span>
         </div>
       )}
@@ -98,12 +98,12 @@ export default function MonitoringPage({ user }: { user: User }) {
   return (
     <div className="space-y-4">
       <div className="flex items-end justify-between">
-        <h1 className="text-xl font-semibold">Late &amp; Missing Check-ins</h1>
+        <h1 className="text-xl font-semibold">Đi trễ &amp; quên chấm công</h1>
         <div className="flex items-end gap-3">
-          <div className="w-44 space-y-1"><Label>Warn at (times/month)</Label>
+          <div className="w-44 space-y-1"><Label>Cảnh báo từ (lần/tháng)</Label>
             <Input type="number" min={0} value={threshold} onChange={(e) => setThreshold(Math.max(0, Number(e.target.value)))} /></div>
-          <div className="space-y-1"><Label>Month</Label><Input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} /></div>
-          <Button variant="outline" onClick={exportXlsx} disabled={!r}><Download className="mr-1 h-4 w-4" /> Export Excel</Button>
+          <div className="space-y-1"><Label>Tháng</Label><Input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} /></div>
+          <Button variant="outline" onClick={exportXlsx} disabled={!r}><Download className="mr-1 h-4 w-4" /> Xuất Excel</Button>
         </div>
       </div>
       {error && <div className="rounded-md bg-red-50 p-3 text-sm text-red-800">{error}</div>}
@@ -111,23 +111,23 @@ export default function MonitoringPage({ user }: { user: User }) {
       {r && repeatCount > 0 && (
         <button className="flex w-full items-center gap-2 rounded-md border border-red-300 bg-red-50 p-3 text-left text-sm text-red-900" onClick={() => setRepeatOnly(!repeatOnly)}>
           <AlertTriangle className="h-4 w-4 shrink-0" />
-          {repeatCount} employee(s) have {threshold} or more violations this month (late, forgot check-in/out, no attendance; excused days not counted).
-          <span className="ml-auto underline">{repeatOnly ? "Show everyone" : "Show only them"}</span>
+          {repeatCount} nhân viên có từ {threshold} lần vi phạm trở lên trong tháng (trễ, quên check-in/out, có ca không chấm công; không tính ngày đã chấp nhận lý do).
+          <span className="ml-auto underline">{repeatOnly ? "Hiện tất cả" : "Chỉ hiện những người này"}</span>
         </button>
       )}
       {r && (
         <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-4">
           <Card>
-            <div className="p-3"><Input value={search} placeholder="Find employee" onChange={(e) => setSearch(e.target.value)} /></div>
+            <div className="p-3"><Input value={search} placeholder="Tìm nhân viên" onChange={(e) => setSearch(e.target.value)} /></div>
             <Table>
-              <THead><TR><TH>Employee</TH><TH className="text-right">Late</TH><TH className="text-right">Late time</TH><TH className="text-right">No in</TH><TH className="text-right">No out</TH><TH className="text-right">Absent</TH></TR></THead>
+              <THead><TR><TH>Nhân viên</TH><TH className="text-right">Trễ</TH><TH className="text-right">Thời gian trễ</TH><TH className="text-right">Quên vào</TH><TH className="text-right">Quên ra</TH><TH className="text-right">Không chấm</TH></TR></THead>
               <TBody>
                 {people.map((e) => (
                   <TR key={e.employee_id} className={cn("cursor-pointer", isRepeat(e) && "bg-red-50", employee === e.employee_id && "bg-accent")}
                     onClick={() => setEmployee(employee === e.employee_id ? null : e.employee_id)}>
                     <TD>
-                      <div className="font-medium">{e.employee_name} {isRepeat(e) && <Badge tone="red">Repeat {violations(e)}</Badge>}</div>
-                      <div className="text-xs text-muted-foreground">{e.employee_id}{e.department && ` · ${e.department}`}{e.excused > 0 && ` · ${e.excused} excused`}</div>
+                      <div className="font-medium">{e.employee_name} {isRepeat(e) && <Badge tone="red">Tái phạm {violations(e)}</Badge>}</div>
+                      <div className="text-xs text-muted-foreground">{e.employee_id}{e.department && ` · ${e.department}`}{e.excused > 0 && ` · ${e.excused} có lý do`}</div>
                     </TD>
                     <TD className={cn("text-right", e.late > 0 && "font-semibold text-amber-700")}>{e.late}</TD>
                     <TD className="text-right text-xs">{e.late_minutes ? fmtMinutes(e.late_minutes) : "—"}</TD>
@@ -144,11 +144,11 @@ export default function MonitoringPage({ user }: { user: User }) {
               <Select className="w-72" value={issue} onChange={(e) => setIssue(e.target.value as Issue)}>
                 {Object.entries(ISSUES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
               </Select>
-              {employee && <Button size="sm" variant="outline" onClick={() => setEmployee(null)}>Show all employees</Button>}
-              <span className="ml-auto text-xs text-muted-foreground">{days.length.toLocaleString()} day(s) · {r.totals.excused} excused this month</span>
+              {employee && <Button size="sm" variant="outline" onClick={() => setEmployee(null)}>Hiện tất cả nhân viên</Button>}
+              <span className="ml-auto text-xs text-muted-foreground">{days.length.toLocaleString()} ngày · {r.totals.excused} ngày đã chấp nhận lý do trong tháng</span>
             </div>
             <Table>
-              <THead><TR><TH>Date</TH><TH>Employee</TH><TH>Shift</TH><TH>Check-in</TH><TH>Check-out</TH><TH>Problem</TH></TR></THead>
+              <THead><TR><TH>Ngày</TH><TH>Nhân viên</TH><TH>Ca</TH><TH>Giờ vào</TH><TH>Giờ ra</TH><TH>Vấn đề</TH></TR></THead>
               <TBody>
                 {days.map((d) => { const key = `${d.employee_id}|${d.date}`; return (
                   <TR key={key} className={cn(d.excuse_note && "opacity-70")}>
@@ -158,30 +158,30 @@ export default function MonitoringPage({ user }: { user: User }) {
                     <TD className={cn(d.late_minutes != null && "font-semibold text-amber-700")}>{hm(d.check_in)}</TD>
                     <TD>{hm(d.check_out)}</TD>
                     <TD className="space-x-1">
-                      {d.late_minutes != null && <Badge tone="amber">Late {fmtMinutes(d.late_minutes).replace(/^0h /, "")}</Badge>}
-                      {d.missing_check_in && <Badge tone="red">Forgot check-in</Badge>}
-                      {d.missing_check_out && <Badge tone="red">Forgot check-out</Badge>}
-                      {d.absent && <Badge tone="purple">No attendance</Badge>}
-                      {d.on_leave && <Badge tone="blue">Leave</Badge>}
-                      {d.no_shift && <Badge tone="gray">No shift</Badge>}
-                      {d.excuse_note && <Badge tone="green" title={`Accepted by ${d.excused_by ?? ""}`}>Excused: {d.excuse_note}</Badge>}
+                      {d.late_minutes != null && <Badge tone="amber">Trễ {fmtMinutes(d.late_minutes).replace(/^0h /, "")}</Badge>}
+                      {d.missing_check_in && <Badge tone="red">Quên check-in</Badge>}
+                      {d.missing_check_out && <Badge tone="red">Quên check-out</Badge>}
+                      {d.absent && <Badge tone="purple">Không chấm công</Badge>}
+                      {d.on_leave && <Badge tone="blue">Nghỉ phép</Badge>}
+                      {d.no_shift && <Badge tone="gray">Chưa gán ca</Badge>}
+                      {d.excuse_note && <Badge tone="green" title={`Người chấp nhận: ${d.excused_by ?? ""}`}>Có lý do: {d.excuse_note}</Badge>}
                       {problem(d) && (editing?.key === key ? (
                         <div className="mt-1 flex gap-1">
-                          <Input className="h-8" autoFocus placeholder="Reason, e.g. traffic, approved by manager" value={editing.note}
+                          <Input className="h-8" autoFocus placeholder="Lý do, ví dụ: kẹt xe, quản lý đã xác nhận" value={editing.note}
                             onChange={(e) => setEditing({ key, note: e.target.value })}
                             onKeyDown={(e) => e.key === "Enter" && editing.note.trim() && excuse(d, editing.note)} />
-                          <Button size="sm" disabled={!editing.note.trim()} onClick={() => excuse(d, editing.note)}>Save</Button>
-                          <Button size="sm" variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
+                          <Button size="sm" disabled={!editing.note.trim()} onClick={() => excuse(d, editing.note)}>Lưu</Button>
+                          <Button size="sm" variant="outline" onClick={() => setEditing(null)}>Hủy</Button>
                         </div>
                       ) : d.excuse_note ? (
-                        <button className="text-xs text-muted-foreground underline" onClick={() => excuse(d, null)}>Undo</button>
+                        <button className="text-xs text-muted-foreground underline" onClick={() => excuse(d, null)}>Bỏ chấp nhận</button>
                       ) : (
-                        <button className="text-xs text-primary underline" onClick={() => setEditing({ key, note: "" })}>Excuse</button>
+                        <button className="text-xs text-primary underline" onClick={() => setEditing({ key, note: "" })}>Chấp nhận lý do</button>
                       ))}
                     </TD>
                   </TR>
                 ); })}
-                {days.length === 0 && <TR><TD colSpan={6} className="text-muted-foreground">Nothing to show for this filter.</TD></TR>}
+                {days.length === 0 && <TR><TD colSpan={6} className="text-muted-foreground">Không có dữ liệu cho bộ lọc này.</TD></TR>}
               </TBody>
             </Table>
           </Card>
